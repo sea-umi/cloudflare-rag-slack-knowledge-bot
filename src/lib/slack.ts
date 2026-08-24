@@ -5,6 +5,24 @@ export interface SlackMessageTarget {
   threadTs?: string;
 }
 
+/**
+ * Geminiが返す一般的なMarkdownを、Slackで読みやすい表記へ整える。
+ * SlackのmrkdwnではMarkdownの「**太字**」がそのまま表示されるため、
+ * 記号を残さず通常の文章として表示する。
+ */
+export function formatSlackText(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/^\s*[*-]\s+/gm, '• ')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*/g, '')
+    .trim();
+}
+
 export async function postSlackMessage(
   env: Env,
   target: SlackMessageTarget,
@@ -20,7 +38,7 @@ export async function postSlackMessage(
     body: JSON.stringify({
       channel: target.channel,
       thread_ts: target.threadTs,
-      text,
+      text: formatSlackText(text),
     }),
   });
   const result = (await response.json()) as { ok?: boolean; error?: string; ts?: string };
@@ -45,7 +63,7 @@ export async function updateSlackMessage(
     body: JSON.stringify({
       channel: target.channel,
       ts: target.messageTs,
-      text,
+      text: formatSlackText(text),
     }),
   });
   const result = (await response.json()) as { ok?: boolean; error?: string };

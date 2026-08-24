@@ -57,23 +57,37 @@
     const result = document.querySelector('#result');
     const answer = document.querySelector('#answer');
     const hits = document.querySelector('#hits');
+    const directSearchEndpoint = 'https://case7-rag-slack-search.yujianhuanggu636.workers.dev/api/search';
+
+    async function requestSearch(payload) {
+      const request = {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      };
+      const localResponse = await fetch('/api/search', request);
+      const localData = await localResponse.json();
+      if (localResponse.ok || localData.error !== 'local_search_ui_error') {
+        return { response: localResponse, data: localData };
+      }
+
+      // ローカル中継サーバーのネットワーク制限時は、Workerへ直接接続する。
+      const directResponse = await fetch(directSearchEndpoint, request);
+      return { response: directResponse, data: await directResponse.json() };
+    }
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       button.disabled = true;
       status.textContent = '検索中です…';
       result.hidden = true;
       try {
-        const response = await fetch('/api/search', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            question: document.querySelector('#question').value,
-            slackUserId: document.querySelector('#user').value,
-          }),
+        const { response, data } = await requestSearch({
+          question: document.querySelector('#question').value,
+          slackUserId: document.querySelector('#user').value,
         });
-        const data = await response.json();
         if (!response.ok) throw new Error(data.error || '検索に失敗しました');
-        answer.textContent = data.answer || '';
+        answer.textContent = formatDisplayText(data.answer || '');
         hits.replaceChildren(...(data.hits || []).map((hit, index) => {
           const article = document.createElement('article');
           article.className = 'hit';
@@ -90,6 +104,17 @@
         button.disabled = false;
       }
     });
+    function formatDisplayText(value) {
+      return String(value)
+        .replace(/\r\n/g, '\n')
+        .replace(/```[^\n]*\n?([\s\S]*?)```/g, '$1')
+        .replace(/^\s*[*-]\s+/gm, '• ')
+        .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+        .replace(/\*([^*\n]+)\*/g, '$1')
+        .replace(/`([^`\n]+)`/g, '$1')
+        .replace(/\*/g, '');
+    }
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     }

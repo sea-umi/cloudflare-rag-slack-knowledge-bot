@@ -28,11 +28,26 @@ interface SlackEventPayload {
   };
 }
 
-function json(data: unknown, status = 200): Response {
+function json(data: unknown, status = 200, extraHeaders: HeadersInit = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      ...extraHeaders,
+    },
   });
+}
+
+function searchCorsHeaders(request: Request): HeadersInit {
+  const origin = request.headers.get('origin');
+  const allowedOrigins = new Set(['http://127.0.0.1:8787', 'http://localhost:8787']);
+  if (!origin || !allowedOrigins.has(origin)) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    vary: 'Origin',
+  };
 }
 
 function stripMention(text: string): string {
@@ -205,15 +220,17 @@ async function handleSlackEvents(
 }
 
 async function handleSearch(request: Request, env: Env): Promise<Response> {
+  const corsHeaders = searchCorsHeaders(request);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const body = (await request.json()) as { question?: string; slackUserId?: string };
   if (!body.question || !body.slackUserId) {
-    return json({ error: 'questionとslackUserIdが必要です' }, 400);
+    return json({ error: 'questionとslackUserIdが必要です' }, 400, corsHeaders);
   }
   const departmentId = await getUserDepartment(env, body.slackUserId);
-  if (!departmentId) return json({ error: '利用者の部署が登録されていません' }, 403);
+  if (!departmentId) return json({ error: '利用者の部署が登録されていません' }, 403, corsHeaders);
   const result = await answerQuestion(env, maskSensitiveText(body.question), departmentId);
-  return json({ answer: result.answer, hits: result.hits });
+  return json({ answer: result.answer, hits: result.hits }, 200, corsHeaders);
 }
 
 async function handleImport(request: Request, env: Env): Promise<Response> {

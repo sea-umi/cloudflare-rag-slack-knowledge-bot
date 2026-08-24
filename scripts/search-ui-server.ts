@@ -34,7 +34,15 @@ const server = createServer(async (request, response) => {
     send(response, 404, JSON.stringify({ error: 'not_found' }), 'application/json');
   } catch (error) {
     console.error(error);
-    send(response, 500, JSON.stringify({ error: 'local_search_ui_error' }), 'application/json');
+    send(
+      response,
+      502,
+      JSON.stringify({
+        error: 'local_search_ui_error',
+        message: '検索APIへの接続に失敗しました。画面から直接再試行します。',
+      }),
+      'application/json',
+    );
   }
 });
 
