@@ -1,4 +1,6 @@
 import type { Env, SearchHit } from '../types.js';
+import { maskSensitiveText } from './masking.js';
+import type { ThreadMessage } from './thread-context.js';
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -54,6 +56,7 @@ export async function generateAnswer(
   env: Env,
   question: string,
   hits: SearchHit[],
+  threadContext: ThreadMessage[] = [],
 ): Promise<string> {
   const model = env.GEMINI_GENERATION_MODEL ?? 'gemini-3.6-flash';
   const context = hits
@@ -70,15 +73,22 @@ export async function generateAnswer(
         '-' +
         hit.pageEnd +
         '\n' +
-        hit.content,
+        maskSensitiveText(hit.content),
     )
     .join('\n\n');
+  const conversation = threadContext.length
+    ? '\n\nスレッド内の会話履歴:\n' +
+      threadContext
+        .map((message) => (message.role === 'user' ? '利用者: ' : 'アシスタント: ') + message.text)
+        .join('\n')
+    : '';
   const prompt =
     'あなたは社内文書検索アシスタントです。以下の検索結果だけを根拠に日本語で回答してください。\n' +
     '文書に書かれていない場合は「該当する記載はありません」と答えてください。推測は禁止です。\n' +
     '最後に「出典: [番号] ファイル名 / セクション / ページ」の形式で出典を列挙してください。\n\n' +
     '質問:\n' +
-    question +
+    maskSensitiveText(question) +
+    conversation +
     '\n\n検索結果:\n' +
     (context || '検索結果なし');
   const result = await geminiRequest<GeminiGenerateResponse>(env, model, 'generateContent', {

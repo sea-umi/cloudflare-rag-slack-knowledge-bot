@@ -1,4 +1,6 @@
 import { embedText, generateAnswer } from './gemini.js';
+import { maskSensitiveText } from './masking.js';
+import type { ThreadMessage } from './thread-context.js';
 import type { DepartmentId, Env, SearchHit } from '../types.js';
 
 interface VectorMatch {
@@ -96,13 +98,20 @@ export async function answerQuestion(
   env: Env,
   question: string,
   departmentId: DepartmentId,
+  threadContext: ThreadMessage[] = [],
 ): Promise<{ answer: string; hits: SearchHit[] }> {
-  const hits = await searchKnowledge(env, question, departmentId);
+  const safeQuestion = maskSensitiveText(question);
+  const priorQuestions = threadContext
+    .filter((message) => message.role === 'user')
+    .slice(-2)
+    .map((message) => message.text);
+  const retrievalQuestion = [...priorQuestions, safeQuestion].join('\n');
+  const hits = await searchKnowledge(env, retrievalQuestion, departmentId);
   if (hits.length === 0) {
     return { answer: '該当する文書はありません。', hits };
   }
   try {
-    return { answer: await generateAnswer(env, question, hits), hits };
+    return { answer: await generateAnswer(env, safeQuestion, hits, threadContext), hits };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!/429|quota|resource_exhausted/i.test(message)) throw error;

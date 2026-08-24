@@ -2,6 +2,13 @@ import { answerQuestion, getUserDepartment } from './lib/search.js';
 import { importBatch, validateImportPayload } from './lib/importer.js';
 import { postSlackMessage } from './lib/slack.js';
 import { verifySlackSignature } from './lib/security.js';
+import { maskSensitiveText } from './lib/masking.js';
+import {
+  deleteExpiredThreadContexts,
+  deleteOldProcessedSlackEvents,
+  getThreadContext,
+  saveThreadContext,
+} from './lib/thread-context.js';
 import type { DepartmentId, Env } from './types.js';
 import type { ImportBatchPayload } from './types.js';
 
@@ -32,15 +39,23 @@ function stripMention(text: string): string {
   return text.replace(/<@[A-Z0-9]+>/g, '').trim();
 }
 
-async function alreadyProcessed(env: Env, eventId: string, eventType: string): Promise<boolean> {
+async function alreadyProcessed(
+  env: Env,
+  eventId: string,
+  eventType: string,
+  slackUserId?: string,
+  channelId?: string,
+): Promise<boolean> {
   const row = await env.KNOWLEDGE_DB
     .prepare('SELECT event_id FROM processed_slack_events WHERE event_id = ?')
     .bind(eventId)
     .first<{ event_id: string }>();
   if (row) return true;
   await env.KNOWLEDGE_DB
-    .prepare('INSERT INTO processed_slack_events (event_id, event_type) VALUES (?, ?)')
-    .bind(eventId, eventType)
+    .prepare(
+      'INSERT INTO processed_slack_events (event_id, event_type, slack_user_id, channel_id) VALUES (?, ?, ?, ?)',
+    )
+    .bind(eventId, eventType, slackUserId ?? null, channelId ?? null)
     .run();
   return false;
 }
@@ -51,13 +66,16 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
   if (!['app_mention', 'message'].includes(event.type ?? '')) return;
   if (event.type === 'message' && event.subtype) return;
 
-  const question = stripMention(event.text);
+  const question = maskSensitiveText(stripMention(event.text));
   if (!question) return;
+
+  const threadTs = event.thread_ts ?? event.ts;
+  if (!threadTs) return;
 
   const departmentId = await getUserDepartment(env, event.user);
   const target = {
     channel: event.channel,
-    threadTs: event.thread_ts ?? event.ts,
+    threadTs,
   };
   if (!departmentId) {
     await postSlackMessage(env, target, '利用者の部署が登録されていないため検索できません。');
@@ -65,8 +83,37 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
   }
 
   try {
-    const result = await answerQuestion(env, question, departmentId as DepartmentId);
+    const threadContext = await getThreadContext(
+      env,
+      event.channel,
+      threadTs,
+      event.user,
+      departmentId as DepartmentId,
+    );
+    const result = await answerQuestion(
+      env,
+      question,
+      departmentId as DepartmentId,
+      threadContext,
+    );
     await postSlackMessage(env, target, result.answer);
+    try {
+      await saveThreadContext(
+        env,
+        event.channel,
+        threadTs,
+        event.user,
+        departmentId as DepartmentId,
+        question,
+        result.answer,
+      );
+      await deleteExpiredThreadContexts(env);
+    } catch (contextError) {
+      console.error(
+        'スレッド履歴の保存に失敗しました',
+        contextError instanceof Error ? contextError.message : contextError,
+      );
+    }
   } catch (error) {
     console.error('Slack検索処理に失敗しました', error instanceof Error ? error.message : error);
     await postSlackMessage(env, target, '検索処理に失敗しました。時間をおいて再度お試しください。');
@@ -93,7 +140,13 @@ async function handleSlackEvents(
   }
 
   if (payload.event_id) {
-    const duplicated = await alreadyProcessed(env, payload.event_id, payload.event?.type ?? 'unknown');
+    const duplicated = await alreadyProcessed(
+      env,
+      payload.event_id,
+      payload.event?.type ?? 'unknown',
+      payload.event?.user,
+      payload.event?.channel,
+    );
     if (duplicated) return json({ ok: true, duplicated: true });
   }
 
@@ -110,7 +163,7 @@ async function handleSearch(request: Request, env: Env): Promise<Response> {
   }
   const departmentId = await getUserDepartment(env, body.slackUserId);
   if (!departmentId) return json({ error: '利用者の部署が登録されていません' }, 403);
-  const result = await answerQuestion(env, body.question, departmentId);
+  const result = await answerQuestion(env, maskSensitiveText(body.question), departmentId);
   return json({ answer: result.answer, hits: result.hits });
 }
 
@@ -143,5 +196,9 @@ export default {
       console.error('Worker error', error instanceof Error ? error.message : error);
       return json({ error: 'internal_server_error' }, 500);
     }
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(deleteExpiredThreadContexts(env));
+    ctx.waitUntil(deleteOldProcessedSlackEvents(env));
   },
 };
