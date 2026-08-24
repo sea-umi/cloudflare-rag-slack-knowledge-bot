@@ -1,0 +1,147 @@
+import { answerQuestion, getUserDepartment } from './lib/search.js';
+import { importBatch, validateImportPayload } from './lib/importer.js';
+import { postSlackMessage } from './lib/slack.js';
+import { verifySlackSignature } from './lib/security.js';
+import type { DepartmentId, Env } from './types.js';
+import type { ImportBatchPayload } from './types.js';
+
+interface SlackEventPayload {
+  type?: string;
+  challenge?: string;
+  event_id?: string;
+  event?: {
+    type?: string;
+    subtype?: string;
+    bot_id?: string;
+    user?: string;
+    text?: string;
+    channel?: string;
+    ts?: string;
+    thread_ts?: string;
+  };
+}
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function stripMention(text: string): string {
+  return text.replace(/<@[A-Z0-9]+>/g, '').trim();
+}
+
+async function alreadyProcessed(env: Env, eventId: string, eventType: string): Promise<boolean> {
+  const row = await env.KNOWLEDGE_DB
+    .prepare('SELECT event_id FROM processed_slack_events WHERE event_id = ?')
+    .bind(eventId)
+    .first<{ event_id: string }>();
+  if (row) return true;
+  await env.KNOWLEDGE_DB
+    .prepare('INSERT INTO processed_slack_events (event_id, event_type) VALUES (?, ?)')
+    .bind(eventId, eventType)
+    .run();
+  return false;
+}
+
+async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<void> {
+  const event = payload.event;
+  if (!event || !event.user || !event.channel || !event.text || event.bot_id) return;
+  if (!['app_mention', 'message'].includes(event.type ?? '')) return;
+  if (event.type === 'message' && event.subtype) return;
+
+  const question = stripMention(event.text);
+  if (!question) return;
+
+  const departmentId = await getUserDepartment(env, event.user);
+  const target = {
+    channel: event.channel,
+    threadTs: event.thread_ts ?? event.ts,
+  };
+  if (!departmentId) {
+    await postSlackMessage(env, target, '利用者の部署が登録されていないため検索できません。');
+    return;
+  }
+
+  try {
+    const result = await answerQuestion(env, question, departmentId as DepartmentId);
+    await postSlackMessage(env, target, result.answer);
+  } catch (error) {
+    console.error('Slack検索処理に失敗しました', error instanceof Error ? error.message : error);
+    await postSlackMessage(env, target, '検索処理に失敗しました。時間をおいて再度お試しください。');
+  }
+}
+
+async function handleSlackEvents(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const rawBody = await request.text();
+  const valid = await verifySlackSignature(
+    rawBody,
+    request.headers.get('x-slack-request-timestamp'),
+    request.headers.get('x-slack-signature'),
+    env.SLACK_SIGNING_SECRET,
+  );
+  if (!valid) return json({ error: 'invalid_slack_signature' }, 401);
+
+  const payload = JSON.parse(rawBody) as SlackEventPayload;
+  if (payload.type === 'url_verification' && payload.challenge) {
+    return json({ challenge: payload.challenge });
+  }
+
+  if (payload.event_id) {
+    const duplicated = await alreadyProcessed(env, payload.event_id, payload.event?.type ?? 'unknown');
+    if (duplicated) return json({ ok: true, duplicated: true });
+  }
+
+  // Slackの3秒制限を守るため、重い検索とGemini処理は受付後に実行する。
+  ctx.waitUntil(processSlackEvent(env, payload));
+  return json({ ok: true, message: '受付しました' });
+}
+
+async function handleSearch(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const body = (await request.json()) as { question?: string; slackUserId?: string };
+  if (!body.question || !body.slackUserId) {
+    return json({ error: 'questionとslackUserIdが必要です' }, 400);
+  }
+  const departmentId = await getUserDepartment(env, body.slackUserId);
+  if (!departmentId) return json({ error: '利用者の部署が登録されていません' }, 403);
+  const result = await answerQuestion(env, body.question, departmentId);
+  return json({ answer: result.answer, hits: result.hits });
+}
+
+async function handleImport(request: Request, env: Env): Promise<Response> {
+  const expectedToken = env.INGESTION_ADMIN_TOKEN;
+  const authorization = request.headers.get('authorization');
+  if (!expectedToken || authorization !== 'Bearer ' + expectedToken) {
+    return json({ error: 'unauthorized' }, 401);
+  }
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const payload = (await request.json()) as ImportBatchPayload;
+  const errors = validateImportPayload(payload);
+  if (errors.length > 0) return json({ error: 'invalid_payload', details: errors }, 400);
+  const result = await importBatch(env, payload);
+  return json(result);
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === '/health') return json({ status: 'ok', service: 'case7-rag' });
+      if (url.pathname === '/slack/events' && request.method === 'POST') {
+        return await handleSlackEvents(request, env, ctx);
+      }
+      if (url.pathname === '/api/search') return await handleSearch(request, env);
+      if (url.pathname === '/admin/import') return await handleImport(request, env);
+      return json({ error: 'not_found' }, 404);
+    } catch (error) {
+      console.error('Worker error', error instanceof Error ? error.message : error);
+      return json({ error: 'internal_server_error' }, 500);
+    }
+  },
+};

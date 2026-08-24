@@ -1,0 +1,28 @@
+{
+  "name": "case7-rag-slack-search",
+  "version": "0.1.0",
+  "private": true,
+  "description": "案件7: Cloudflare D1/VectorizeとGeminiを使った社内文書RAG検索・Slack連携",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/**/*.test.ts",
+    "ingest:dry-run": "tsx scripts/ingest.ts --input . --output tmp/ingest-manifest.json",
+    "ingest:import": "tsx scripts/import-manifest.ts --manifest tmp/ingest-manifest.json",
+    "db:migrate:local": "wrangler d1 migrations apply KNOWLEDGE_DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply KNOWLEDGE_DB --remote"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^1.1.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260823.1",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.30.0"
+  }
+}

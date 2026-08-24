@@ -1,0 +1,19 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+dist/
+coverage/
+tmp/
+*.log
+.DS_Store
+
+# Local source documents are not committed by default.
+*.pdf
+*.docx
+*.pptx
+
+# Keep the provided evaluation CSV available in the portfolio repository.
+!case7-test-questions.csv

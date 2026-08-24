@@ -1,0 +1,86 @@
+import { embedText, generateAnswer } from './gemini.js';
+import type { DepartmentId, Env, SearchHit } from '../types.js';
+
+interface VectorMatch {
+  id: string;
+  score?: number;
+}
+
+export async function getUserDepartment(
+  env: Env,
+  slackUserId: string,
+): Promise<DepartmentId | null> {
+  const row = await env.KNOWLEDGE_DB
+    .prepare('SELECT department_id FROM user_departments WHERE slack_user_id = ? AND active = 1')
+    .bind(slackUserId)
+    .first<{ department_id: DepartmentId }>();
+  return row?.department_id ?? null;
+}
+
+export async function searchKnowledge(
+  env: Env,
+  question: string,
+  departmentId: DepartmentId,
+  topK = 5,
+): Promise<SearchHit[]> {
+  const queryVector = await embedText(env, question, 'RETRIEVAL_QUERY');
+  const result = await env.KNOWLEDGE_INDEX.query(queryVector, {
+    topK,
+    returnMetadata: 'all',
+    filter: { department_id: departmentId, status: 'active' },
+  });
+  const matches = (result.matches ?? []) as VectorMatch[];
+  if (matches.length === 0) return [];
+
+  const placeholders = matches.map(() => '?').join(', ');
+  const rows = await env.KNOWLEDGE_DB
+    .prepare(
+      'SELECT c.id AS chunk_id, d.id AS document_id, d.filename, d.department_id, ' +
+        'c.section_title, c.content, c.page_start, c.page_end, c.vector_id ' +
+        'FROM document_chunks c ' +
+        'JOIN document_versions v ON v.id = c.version_id AND v.status = ? ' +
+        'JOIN documents d ON d.id = v.document_id AND d.current_version_id = v.id AND d.status = ? ' +
+        'WHERE c.status = ? AND d.department_id = ? AND c.vector_id IN (' +
+        placeholders +
+        ')',
+    )
+    .bind('completed', 'active', 'indexed', departmentId, ...matches.map((match) => match.id))
+    .all<{
+      chunk_id: string;
+      document_id: string;
+      filename: string;
+      department_id: DepartmentId;
+      section_title: string;
+      content: string;
+      page_start: number;
+      page_end: number;
+      vector_id: string;
+    }>();
+
+  const scoreByVectorId = new Map(matches.map((match) => [match.id, match.score ?? 0]));
+  return rows.results
+    .map((row) => ({
+      chunkId: row.chunk_id,
+      documentId: row.document_id,
+      filename: row.filename,
+      departmentId: row.department_id,
+      sectionTitle: row.section_title,
+      content: row.content,
+      pageStart: row.page_start,
+      pageEnd: row.page_end,
+      score: scoreByVectorId.get(row.vector_id) ?? 0,
+    }))
+    .sort((left, right) => right.score - left.score);
+}
+
+export async function answerQuestion(
+  env: Env,
+  question: string,
+  departmentId: DepartmentId,
+): Promise<{ answer: string; hits: SearchHit[] }> {
+  const hits = await searchKnowledge(env, question, departmentId);
+  if (hits.length === 0) {
+    return { answer: '該当する文書はありません。', hits };
+  }
+  return { answer: await generateAnswer(env, question, hits), hits };
+}
