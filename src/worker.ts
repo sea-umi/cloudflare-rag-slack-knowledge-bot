@@ -39,6 +39,10 @@ function stripMention(text: string): string {
   return text.replace(/<@[A-Z0-9]+>/g, '').trim();
 }
 
+function isThreadContextEnabled(env: Env): boolean {
+  return env.SLACK_THREAD_CONTEXT_ENABLED === 'true';
+}
+
 async function alreadyProcessed(
   env: Env,
   eventId: string,
@@ -85,13 +89,16 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
   }
 
   try {
-    const threadContext = await getThreadContext(
-      env,
-      event.channel,
-      threadTs,
-      event.user,
-      departmentId as DepartmentId,
-    );
+    const useThreadContext = isThreadContextEnabled(env);
+    const threadContext = useThreadContext
+      ? await getThreadContext(
+          env,
+          event.channel,
+          threadTs,
+          event.user,
+          departmentId as DepartmentId,
+        )
+      : [];
     const result = await answerQuestion(
       env,
       question,
@@ -99,22 +106,24 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
       threadContext,
     );
     await postSlackMessage(env, target, result.answer);
-    try {
-      await saveThreadContext(
-        env,
-        event.channel,
-        threadTs,
-        event.user,
-        departmentId as DepartmentId,
-        question,
-        result.answer,
-      );
-      await deleteExpiredThreadContexts(env);
-    } catch (contextError) {
-      console.error(
-        'スレッド履歴の保存に失敗しました',
-        contextError instanceof Error ? contextError.message : contextError,
-      );
+    if (useThreadContext) {
+      try {
+        await saveThreadContext(
+          env,
+          event.channel,
+          threadTs,
+          event.user,
+          departmentId as DepartmentId,
+          question,
+          result.answer,
+        );
+        await deleteExpiredThreadContexts(env);
+      } catch (contextError) {
+        console.error(
+          'スレッド履歴の保存に失敗しました',
+          contextError instanceof Error ? contextError.message : contextError,
+        );
+      }
     }
   } catch (error) {
     console.error('Slack検索処理に失敗しました', error instanceof Error ? error.message : error);

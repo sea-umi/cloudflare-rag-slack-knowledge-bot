@@ -93,5 +93,6 @@ export interface Env {
   GEMINI_EMBEDDING_DIMENSIONS?: string;
   SLACK_SIGNING_SECRET?: string;
   SLACK_BOT_TOKEN?: string;
+  SLACK_THREAD_CONTEXT_ENABLED?: string;
   INGESTION_ADMIN_TOKEN?: string;
 }
