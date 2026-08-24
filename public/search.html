@@ -65,10 +65,14 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       };
-      const localResponse = await fetch('/api/search', request);
-      const localData = await localResponse.json();
-      if (localResponse.ok || localData.error !== 'local_search_ui_error') {
-        return { response: localResponse, data: localData };
+      try {
+        const localResponse = await fetch('/api/search', request);
+        const localData = await localResponse.json();
+        if (localResponse.ok || localData.error !== 'local_search_ui_error') {
+          return { response: localResponse, data: localData };
+        }
+      } catch (_localError) {
+        // ローカル中継サーバーが起動していない場合も、直接接続へ進む。
       }
 
       // ローカル中継サーバーのネットワーク制限時は、Workerへ直接接続する。

@@ -40,8 +40,9 @@ function json(data: unknown, status = 200, extraHeaders: HeadersInit = {}): Resp
 
 function searchCorsHeaders(request: Request): HeadersInit {
   const origin = request.headers.get('origin');
-  const allowedOrigins = new Set(['http://127.0.0.1:8787', 'http://localhost:8787']);
-  if (!origin || !allowedOrigins.has(origin)) return {};
+  const isLocalOrigin =
+    origin === 'null' || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin ?? '');
+  if (!origin || !isLocalOrigin) return {};
   return {
     'access-control-allow-origin': origin,
     'access-control-allow-methods': 'POST, OPTIONS',
