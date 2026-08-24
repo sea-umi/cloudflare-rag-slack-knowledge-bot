@@ -141,3 +141,23 @@ Slackの署名を検証したあと、3秒以内に受付を返します。検�
 - 12問：人事部ユーザーへIT部文書を返さないか
 
 Recall@5はチャンク数ではなく文書単位で計算します。同じ文書のチャンクが複数入っても1文書として数えます。
+
+検索結果をtmp/search-results.jsonへ次の形式で保存すると、評価レポートを作成できます。
+
+~~~json
+{
+  "1": ["case7-doc1-strategy-dx-bank.pdf"],
+  "9": [
+    "case7-doc1-strategy-dx-bank.pdf",
+    "case7-doc3-it-cloud-migration.pdf",
+    "case7-doc4-sales-proposal-retail.pdf"
+  ],
+  "10": [],
+  "11": [],
+  "12": []
+}
+~~~
+
+~~~powershell
+npm run evaluate
+~~~
