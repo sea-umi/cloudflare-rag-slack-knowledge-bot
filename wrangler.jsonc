@@ -26,6 +26,7 @@
     "GEMINI_EMBEDDING_MODEL": "gemini-embedding-001",
     "GEMINI_GENERATION_MODEL": "gemini-3.6-flash",
     "GEMINI_EMBEDDING_DIMENSIONS": "768",
-    "SLACK_THREAD_CONTEXT_ENABLED": "false"
+    "SLACK_THREAD_CONTEXT_ENABLED": "false",
+    "SLACK_PROGRESS_ENABLED": "true"
   }
 }

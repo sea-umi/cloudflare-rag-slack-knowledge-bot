@@ -94,5 +94,6 @@ export interface Env {
   SLACK_SIGNING_SECRET?: string;
   SLACK_BOT_TOKEN?: string;
   SLACK_THREAD_CONTEXT_ENABLED?: string;
+  SLACK_PROGRESS_ENABLED?: string;
   INGESTION_ADMIN_TOKEN?: string;
 }

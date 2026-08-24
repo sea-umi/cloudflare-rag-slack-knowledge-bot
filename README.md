@@ -77,6 +77,7 @@ Vectorizeの登録に失敗した場合は、D1のチャンクをindexedに確�
 - SLACK_SIGNING_SECRET：Slack署名検証用
 - SLACK_BOT_TOKEN：Slack投稿用
 - SLACK_THREAD_CONTEXT_ENABLED：スレッド会話モード。MVPでは `false`、Phase 2で検証後に `true`
+- SLACK_PROGRESS_ENABLED：Slackへ「検索中です」を表示する設定
 
 Cloudflareへ登録する秘密情報は、ソースコードやwrangler設定へ直書きせず、wrangler secret putを使用します。
 

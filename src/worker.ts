@@ -1,6 +1,6 @@
 import { answerQuestion, getChannelDepartmentOverride, getUserDepartment } from './lib/search.js';
 import { importBatch, validateImportPayload } from './lib/importer.js';
-import { postSlackMessage } from './lib/slack.js';
+import { postSlackMessage, updateSlackMessage } from './lib/slack.js';
 import { verifySlackSignature } from './lib/security.js';
 import { maskSensitiveText } from './lib/masking.js';
 import {
@@ -41,6 +41,28 @@ function stripMention(text: string): string {
 
 function isThreadContextEnabled(env: Env): boolean {
   return env.SLACK_THREAD_CONTEXT_ENABLED === 'true';
+}
+
+async function sendOrUpdateSlackMessage(
+  env: Env,
+  target: { channel: string; threadTs: string },
+  text: string,
+  progressMessageTs?: string,
+): Promise<void> {
+  if (!progressMessageTs) {
+    await postSlackMessage(env, target, text);
+    return;
+  }
+  try {
+    await updateSlackMessage(env, { ...target, messageTs: progressMessageTs }, text);
+  } catch (updateError) {
+    // 更新に失敗しても、回答そのものをSlackへ届ける。
+    console.error(
+      '検索中メッセージの更新に失敗したため、回答を新規投稿します',
+      updateError instanceof Error ? updateError.message : updateError,
+    );
+    await postSlackMessage(env, target, text);
+  }
 }
 
 async function alreadyProcessed(
@@ -88,7 +110,22 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
     return;
   }
 
+  let progressMessageTs: string | undefined;
   try {
+    if (env.SLACK_PROGRESS_ENABLED === 'true') {
+      try {
+        progressMessageTs = await postSlackMessage(
+          env,
+          target,
+          '🔎 検索中です。文書を確認しています…',
+        );
+      } catch (progressError) {
+        console.error(
+          '検索中メッセージの投稿に失敗しました',
+          progressError instanceof Error ? progressError.message : progressError,
+        );
+      }
+    }
     const useThreadContext = isThreadContextEnabled(env);
     const threadContext = useThreadContext
       ? await getThreadContext(
@@ -105,7 +142,7 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
       departmentId as DepartmentId,
       threadContext,
     );
-    await postSlackMessage(env, target, result.answer);
+    await sendOrUpdateSlackMessage(env, target, result.answer, progressMessageTs);
     if (useThreadContext) {
       try {
         await saveThreadContext(
@@ -127,7 +164,8 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
     }
   } catch (error) {
     console.error('Slack検索処理に失敗しました', error instanceof Error ? error.message : error);
-    await postSlackMessage(env, target, '検索処理に失敗しました。時間をおいて再度お試しください。');
+    const errorMessage = '検索処理に失敗しました。時間をおいて再度お試しください。';
+    await sendOrUpdateSlackMessage(env, target, errorMessage, progressMessageTs);
   }
 }
 
