@@ -214,10 +214,13 @@ Cloudflare D1には、最低限次の情報を持たせる。
 - `documents.department`：文書の所属部署
 - `document_chunks.document_id`：チャンクと文書の関係
 - `user_departments.slack_user_id / department`：利用者の所属部署
+- `channel_department_overrides.channel_id / slack_user_id / department_id`：課題検証時に、指定ユーザーだけのチャンネル別検索部署を切り替える設定
 
 検索時にSlackユーザーIDから利用者の部署を取得し、その部署をVectorizeのメタデータフィルターへ渡す。検索結果に含まれるチャンクIDを使ってD1から本文と出典情報を取得する。
 
 注意点として、Slackから受け取ったユーザーIDをそのまま信用せず、Slack署名を検証してからD1の部署情報を参照する。さらに、Vectorize検索後にD1側でも文書の部署を確認し、二重に権限を確認する。
+
+今回の単独検証では、利用者が全部門の動作確認をできるよう、プライベートチャンネルごとに `channel_department_overrides` を設定した。ただし、チャンネル全体を部門権限として扱うと、誤招待時に文書が見えるため採用しない。検証設定は指定ユーザーだけに適用し、本番では管理者承認・期限・監査ログを追加する。
 
 ### 8.5 インテリジェントチャンキング
 

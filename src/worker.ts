@@ -1,4 +1,4 @@
-import { answerQuestion, getUserDepartment } from './lib/search.js';
+import { answerQuestion, getChannelDepartmentOverride, getUserDepartment } from './lib/search.js';
 import { importBatch, validateImportPayload } from './lib/importer.js';
 import { postSlackMessage } from './lib/slack.js';
 import { verifySlackSignature } from './lib/security.js';
@@ -72,7 +72,9 @@ async function processSlackEvent(env: Env, payload: SlackEventPayload): Promise<
   const threadTs = event.thread_ts ?? event.ts;
   if (!threadTs) return;
 
-  const departmentId = await getUserDepartment(env, event.user);
+  const departmentId =
+    (await getChannelDepartmentOverride(env, event.channel, event.user)) ??
+    (await getUserDepartment(env, event.user));
   const target = {
     channel: event.channel,
     threadTs,

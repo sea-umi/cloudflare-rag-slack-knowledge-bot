@@ -38,6 +38,25 @@ export async function getUserDepartment(
   return row?.department_id ?? null;
 }
 
+/**
+ * 動作確認用の部門切替を取得する。
+ * チャンネル全体ではなく、チャンネルとSlackユーザーの組み合わせに限定する。
+ */
+export async function getChannelDepartmentOverride(
+  env: Env,
+  channelId: string,
+  slackUserId: string,
+): Promise<DepartmentId | null> {
+  const row = await env.KNOWLEDGE_DB
+    .prepare(
+      'SELECT department_id FROM channel_department_overrides ' +
+        'WHERE channel_id = ? AND slack_user_id = ? AND active = 1',
+    )
+    .bind(channelId, slackUserId)
+    .first<{ department_id: DepartmentId }>();
+  return row?.department_id ?? null;
+}
+
 export async function searchKnowledge(
   env: Env,
   question: string,

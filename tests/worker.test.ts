@@ -11,6 +11,7 @@ class FakeStatement {
   constructor(
     private readonly sql: string,
     private readonly users: Map<string, string>,
+    private readonly overrides: Map<string, string> = new Map(),
   ) {}
 
   bind(...values: unknown[]): FakeStatement {
@@ -21,6 +22,11 @@ class FakeStatement {
   async first<T>(): Promise<T | null> {
     if (this.sql.includes('FROM user_departments')) {
       const departmentId = this.users.get(String(this.values[0]));
+      return departmentId ? ({ department_id: departmentId } as T) : null;
+    }
+    if (this.sql.includes('FROM channel_department_overrides')) {
+      const key = `${String(this.values[0])}:${String(this.values[1])}`;
+      const departmentId = this.overrides.get(key);
       return departmentId ? ({ department_id: departmentId } as T) : null;
     }
     if (this.sql.includes('FROM processed_slack_events')) return null;
@@ -36,9 +42,12 @@ class FakeStatement {
   }
 }
 
-function createEnv(users: Map<string, string>): Env {
+function createEnv(
+  users: Map<string, string>,
+  overrides: Map<string, string> = new Map(),
+): Env {
   const database = {
-    prepare: (sql: string) => new FakeStatement(sql, users),
+    prepare: (sql: string) => new FakeStatement(sql, users, overrides),
   } as unknown as D1Database;
   const index = {
     query: async () => ({ matches: [] }),
@@ -212,6 +221,47 @@ test('部署未登録ユーザーは検索せず、権限エラーをスレッ�
       channel: 'C_TEST',
       thread_ts: '1710000000.000001',
       text: '利用者の部署が登録されていないため検索できません。',
+    },
+  ]);
+});
+
+test('検証用のチャンネル部門設定は指定ユーザーだけに適用する', async () => {
+  const posted: SlackPost[] = [];
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes('generativelanguage.googleapis.com')) {
+      return new Response(JSON.stringify({ embedding: { values: [0.1] } }), { status: 200 });
+    }
+    posted.push(JSON.parse(String(init?.body)) as SlackPost);
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  const env = createEnv(
+    new Map([['U_TEST', 'admin']]),
+    new Map([['C_STRATEGY:U_TEST', 'strategy']]),
+  );
+  const pending: Promise<unknown>[] = [];
+  await slackEvent(
+    {
+      type: 'event_callback',
+      event_id: 'Ev_channel_override_1',
+      event: {
+        type: 'app_mention',
+        user: 'U_TEST',
+        channel: 'C_STRATEGY',
+        ts: '1710000000.000005',
+        text: '<@BKNOWLEDGE> 部門確認 strategy',
+      },
+    },
+    env,
+    pending,
+  );
+
+  await Promise.all(pending);
+  assert.deepEqual(posted, [
+    {
+      channel: 'C_STRATEGY',
+      thread_ts: '1710000000.000005',
+      text: '該当する文書はありません。',
     },
   ]);
 });
