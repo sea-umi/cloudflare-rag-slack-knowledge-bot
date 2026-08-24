@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>案件7 RAG検索確認画面</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e5e7eb; }
+    main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { margin-top: 0; font-size: 26px; }
+    .note { color: #a5b4fc; font-size: 14px; }
+    form, .panel { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; }
+    label { display: block; margin: 14px 0 6px; font-weight: 700; }
+    textarea, select, button { font: inherit; }
+    textarea, select { width: 100%; box-sizing: border-box; color: #f8fafc; background: #0f172a; border: 1px solid #475569; border-radius: 8px; padding: 10px; }
+    textarea { min-height: 100px; resize: vertical; }
+    button { margin-top: 16px; padding: 10px 18px; border: 0; border-radius: 8px; color: white; background: #2563eb; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #status { min-height: 24px; margin: 18px 0 10px; color: #fbbf24; }
+    .answer { white-space: pre-wrap; line-height: 1.7; }
+    .hit { border-top: 1px solid #475569; padding: 14px 0; }
+    .hit:first-child { border-top: 0; }
+    .meta { color: #93c5fd; font-size: 13px; }
+    .content { white-space: pre-wrap; color: #cbd5e1; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>案件7 RAG検索確認画面</h1>
+    <p class="note">Slackを使わず、検索回答と上位5件の出典を確認するローカル専用画面です。</p>
+    <form id="search-form">
+      <label for="user">検証ユーザー</label>
+      <select id="user">
+        <option value="U_DEMO_STRATEGY">戦略部門</option>
+        <option value="U_DEMO_HR">人事部門</option>
+        <option value="U_DEMO_IT">IT部門</option>
+        <option value="U_DEMO_SALES">営業部門</option>
+        <option value="U_DEMO_ADMIN">管理部門</option>
+      </select>
+      <label for="question">質問</label>
+      <textarea id="question" required placeholder="例：金融業界向けのDX提案で、ROI試算を含むものはどれですか？"></textarea>
+      <button id="submit" type="submit">検索する</button>
+    </form>
+    <div id="status"></div>
+    <section id="result" class="panel" hidden>
+      <h2>回答</h2>
+      <div id="answer" class="answer"></div>
+      <h2>検索結果 Top 5</h2>
+      <div id="hits"></div>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector('#search-form');
+    const button = document.querySelector('#submit');
+    const status = document.querySelector('#status');
+    const result = document.querySelector('#result');
+    const answer = document.querySelector('#answer');
+    const hits = document.querySelector('#hits');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      status.textContent = '検索中です…';
+      result.hidden = true;
+      try {
+        const response = await fetch('/api/search', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            question: document.querySelector('#question').value,
+            slackUserId: document.querySelector('#user').value,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '検索に失敗しました');
+        answer.textContent = data.answer || '';
+        hits.replaceChildren(...(data.hits || []).map((hit, index) => {
+          const article = document.createElement('article');
+          article.className = 'hit';
+          article.innerHTML = '<strong>[' + (index + 1) + '] ' + escapeHtml(hit.filename) + '</strong>' +
+            '<div class="meta">' + escapeHtml(hit.sectionTitle) + ' / p.' + hit.pageStart + '-' + hit.pageEnd + ' / score=' + Number(hit.score).toFixed(4) + '</div>' +
+            '<div class="content">' + escapeHtml(hit.content) + '</div>';
+          return article;
+        }));
+        status.textContent = '検索完了';
+        result.hidden = false;
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : '検索に失敗しました';
+      } finally {
+        button.disabled = false;
+      }
+    });
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    }
+  </script>
+</body>
+</html>
