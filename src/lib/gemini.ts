@@ -76,13 +76,18 @@ export async function generateAnswer(
         maskSensitiveText(hit.content),
     )
     .join('\n\n');
-  const usableThreadContext = threadContext.filter(
-    (message) =>
-      !(
-        message.role === 'assistant' &&
-        /該当する(?:文書|記載)はありません/.test(message.text)
-      ),
-  );
+  const usableThreadContext: ThreadMessage[] = [];
+  for (const message of threadContext) {
+    if (
+      message.role === 'assistant' &&
+      /該当する(?:文書|記載)はありません/.test(message.text)
+    ) {
+      // 否定回答だけでなく、その直前の質問も履歴から外し、モデルの誤った結論を引き継がない。
+      if (usableThreadContext.at(-1)?.role === 'user') usableThreadContext.pop();
+      continue;
+    }
+    usableThreadContext.push(message);
+  }
   const conversation = usableThreadContext.length
     ? '\n\nスレッド内の会話履歴:\n' +
       usableThreadContext
@@ -93,6 +98,7 @@ export async function generateAnswer(
     'あなたは社内文書検索アシスタントです。以下の検索結果だけを根拠に日本語で回答してください。\n' +
     '文書に書かれていない事実の追加や推測は禁止です。明記されていない場合は「文書に明記された記載はありません」と答えてください。\n' +
     'ただし、文書内に複数の数値・施策が記載され、利用者が比較や順位付けを求めている場合は、文書に書かれた数値だけを単純比較して整理してください。\n' +
+    '利用者が合計を求める場合は、対象範囲が明確で重複しない記載金額だけを合算し、「文書記載の金額を合算した計算値」と明示してください。\n' +
     '追加質問では、会話履歴にある直前回答の事実も検索結果と照合して活用してください。\n' +
     'その場合は「文書に順位の明記はありませんが、記載された数値を比較すると」と前置きし、ROIそのものを新たに計算しないでください。\n' +
     '最後に「出典: [番号] ファイル名 / セクション / ページ」の形式で出典を列挙してください。\n\n' +
