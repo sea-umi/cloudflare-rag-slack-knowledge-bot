@@ -9,7 +9,7 @@
     {
       "binding": "KNOWLEDGE_DB",
       "database_name": "case7-knowledge-db",
-      "database_id": "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID",
+      "database_id": "69eeba23-7488-415e-8076-38d75596e8c7",
       "migrations_dir": "migrations"
     }
   ],
@@ -21,7 +21,7 @@
   ],
   "vars": {
     "GEMINI_EMBEDDING_MODEL": "gemini-embedding-001",
-    "GEMINI_GENERATION_MODEL": "gemini-2.5-flash",
+    "GEMINI_GENERATION_MODEL": "gemini-3.6-flash",
     "GEMINI_EMBEDDING_DIMENSIONS": "768"
   }
 }

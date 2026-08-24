@@ -161,3 +161,10 @@ Recall@5はチャンク数ではなく文書単位で計算します。同じ文
 ~~~powershell
 npm run evaluate
 ~~~
+
+Cloudflare上のWorkerへ12問を送信して実測結果を作る場合は、次を実行します。Q9は部署別デモユーザーの結果を評価用に統合します。
+
+~~~powershell
+npm run evaluate:live
+npm run evaluate -- tmp/live-search-results.json
+~~~

@@ -55,7 +55,7 @@ export async function generateAnswer(
   question: string,
   hits: SearchHit[],
 ): Promise<string> {
-  const model = env.GEMINI_GENERATION_MODEL ?? 'gemini-2.5-flash';
+  const model = env.GEMINI_GENERATION_MODEL ?? 'gemini-3.6-flash';
   const context = hits
     .map(
       (hit, index) =>

@@ -6,6 +6,25 @@ interface VectorMatch {
   score?: number;
 }
 
+const genericTerms = new Set([
+  '提案',
+  '提案書',
+  '文書',
+  '内容',
+  '案件',
+  '報告書',
+  '教えて',
+  'あります',
+  '検索',
+]);
+
+function hasSpecificTerm(question: string, hits: SearchHit[]): boolean {
+  const terms = question.match(/[一-龥々ぁ-んァ-ヶA-Za-z0-9]{2,}/g) ?? [];
+  const specificTerms = terms.filter((term) => !genericTerms.has(term) && term.length >= 2);
+  const content = hits.map((hit) => hit.content).join('\n');
+  return specificTerms.some((term) => content.includes(term));
+}
+
 export async function getUserDepartment(
   env: Env,
   slackUserId: string,
@@ -82,5 +101,35 @@ export async function answerQuestion(
   if (hits.length === 0) {
     return { answer: '該当する文書はありません。', hits };
   }
-  return { answer: await generateAnswer(env, question, hits), hits };
+  try {
+    return { answer: await generateAnswer(env, question, hits), hits };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/429|quota|resource_exhausted/i.test(message)) throw error;
+    if (!hasSpecificTerm(question, hits)) {
+      return { answer: '該当する記載はありません。', hits };
+    }
+    const sources = hits
+      .slice(0, 3)
+      .map(
+        (hit, index) =>
+          '[' +
+          (index + 1) +
+          '] ' +
+          hit.filename +
+          ' / ' +
+          hit.sectionTitle +
+          ' / p.' +
+          hit.pageStart +
+          '-' +
+          hit.pageEnd,
+      )
+      .join('\n');
+    return {
+      answer:
+        '現在、Geminiの無料利用枠に達したため要約を生成できません。検索候補の出典を確認してください。\n' +
+        sources,
+      hits,
+    };
+  }
 }

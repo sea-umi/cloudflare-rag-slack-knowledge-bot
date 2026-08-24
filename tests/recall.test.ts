@@ -28,3 +28,17 @@ test('部署権限問題でIT文書を返した場合は失敗する', () => {
   );
   assert.equal(result.passed, false);
 });
+
+test('該当なし問題は最終回答で判定する', () => {
+  const result = evaluateQuestion(
+    {
+      id: 10,
+      question: '医療業界向けの提案書はありますか？',
+      expectedDocuments: [],
+      category: 'not_found',
+    },
+    ['unrelated-document'],
+    '該当する記載はありません。',
+  );
+  assert.equal(result.passed, true);
+});

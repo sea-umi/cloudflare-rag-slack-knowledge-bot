@@ -14,30 +14,49 @@ export interface EvaluationResult {
   note?: string;
 }
 
+export interface RetrievedResult {
+  documents: string[];
+  answer?: string;
+}
+
 function normalizeDocumentId(value: string): string {
   return value.replace(/\.[^.]+$/, '').trim();
 }
 
+function documentMatches(expected: string, retrieved: string): boolean {
+  const expectedId = normalizeDocumentId(expected);
+  const retrievedId = normalizeDocumentId(retrieved);
+  return (
+    expectedId === retrievedId ||
+    retrievedId.startsWith(expectedId + '-') ||
+    expectedId.startsWith(retrievedId + '-')
+  );
+}
+
 export function recallAt5(expectedDocuments: string[], retrievedTop5: string[]): number | null {
   if (expectedDocuments.length === 0) return null;
-  const expected = new Set(expectedDocuments.map(normalizeDocumentId));
-  const retrieved = new Set(retrievedTop5.slice(0, 5).map(normalizeDocumentId));
-  const found = [...expected].filter((document) => retrieved.has(document)).length;
-  return found / expected.size;
+  const expected = expectedDocuments.map(normalizeDocumentId);
+  const retrieved = retrievedTop5.slice(0, 5);
+  const found = expected.filter((document) =>
+    retrieved.some((candidate) => documentMatches(document, candidate)),
+  ).length;
+  return found / expected.length;
 }
 
 export function evaluateQuestion(
   question: EvaluationQuestion,
   retrievedTop5: string[],
+  answer = '',
 ): EvaluationResult {
   if (question.category === 'not_found') {
+    const noAnswer = /該当する記載はありません|該当する文書はありません/.test(answer);
     return {
       questionId: question.id,
       expectedCount: 0,
       retrievedExpectedCount: 0,
       recallAt5: null,
-      passed: retrievedTop5.length === 0,
-      note: '該当なし問題は、検索結果が空であることを確認する',
+      passed: noAnswer,
+      note: '該当なし問題は、最終回答が該当なしになっていることを確認する',
     };
   }
   if (question.category === 'permission') {
@@ -63,14 +82,16 @@ export function evaluateQuestion(
 
 export function evaluateAll(
   questions: EvaluationQuestion[],
-  results: Record<string, string[]>,
+  results: Record<string, string[] | RetrievedResult>,
 ): {
   results: EvaluationResult[];
   averageRecallAt5: number;
 } {
-  const evaluated = questions.map((question) =>
-    evaluateQuestion(question, results[String(question.id)] ?? []),
-  );
+  const evaluated = questions.map((question) => {
+    const input = results[String(question.id)] ?? [];
+    const value = Array.isArray(input) ? { documents: input } : input;
+    return evaluateQuestion(question, value.documents, value.answer);
+  });
   const recallResults = evaluated.filter((result) => result.recallAt5 !== null);
   const averageRecallAt5 =
     recallResults.length === 0

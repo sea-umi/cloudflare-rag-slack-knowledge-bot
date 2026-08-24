@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { evaluateAll, type EvaluationQuestion } from '../src/evaluation/recall.js';
+import { evaluateAll, type EvaluationQuestion, type RetrievedResult } from '../src/evaluation/recall.js';
 
 function parseCsvLine(line: string): string[] {
   const values: string[] = [];
@@ -53,7 +53,10 @@ async function main(): Promise<void> {
         category: classify(fields[4]),
       };
     });
-  const results = JSON.parse(await readFile(resultsPath, 'utf8')) as Record<string, string[]>;
+  const results = JSON.parse(await readFile(resultsPath, 'utf8')) as Record<
+    string,
+    string[] | RetrievedResult
+  >;
   const report = evaluateAll(questions, results);
   await writeFile(outputPath, JSON.stringify(report, null, 2), 'utf8');
   console.log('平均Recall@5: ' + (report.averageRecallAt5 * 100).toFixed(1) + '%');

@@ -11,6 +11,7 @@
     "ingest:dry-run": "tsx scripts/ingest.ts --input . --output tmp/ingest-manifest.json",
     "ingest:import": "tsx scripts/import-manifest.ts --manifest tmp/ingest-manifest.json",
     "evaluate": "tsx scripts/evaluate-results.ts",
+    "evaluate:live": "tsx scripts/evaluate-live.ts",
     "db:migrate:local": "wrangler d1 migrations apply KNOWLEDGE_DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply KNOWLEDGE_DB --remote"
   },
