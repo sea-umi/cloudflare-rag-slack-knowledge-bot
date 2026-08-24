@@ -27,6 +27,10 @@ function hasSpecificTerm(question: string, hits: SearchHit[]): boolean {
   return specificTerms.some((term) => content.includes(term));
 }
 
+function isNoAnswer(answer: string): boolean {
+  return /該当する(?:文書|記載)はありません/.test(answer);
+}
+
 export async function getUserDepartment(
   env: Env,
   slackUserId: string,
@@ -130,7 +134,13 @@ export async function answerQuestion(
     return { answer: '該当する文書はありません。', hits };
   }
   try {
-    return { answer: await generateAnswer(env, safeQuestion, hits, threadContext), hits };
+    const answer = await generateAnswer(env, safeQuestion, hits, threadContext);
+    if (isNoAnswer(answer) && threadContext.length > 0) {
+      // 古い否定回答の影響が疑われる場合だけ、履歴なしで一度再生成する。
+      const retryAnswer = await generateAnswer(env, safeQuestion, hits, []);
+      if (!isNoAnswer(retryAnswer)) return { answer: retryAnswer, hits };
+    }
+    return { answer, hits };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!/429|quota|resource_exhausted/i.test(message)) throw error;
