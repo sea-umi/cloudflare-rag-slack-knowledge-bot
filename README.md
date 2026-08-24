@@ -194,8 +194,7 @@ Recall@5はチャンク数ではなく文書単位で計算します。同じ文
   "1": ["case7-doc1-strategy-dx-bank.pdf"],
   "9": [
     "case7-doc1-strategy-dx-bank.pdf",
-    "case7-doc3-it-cloud-migration.pdf",
-    "case7-doc4-sales-proposal-retail.pdf"
+    "case7-doc3-it-cloud-migration.pdf"
   ],
   "10": [],
   "11": [],
